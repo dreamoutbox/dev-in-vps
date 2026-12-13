@@ -9,7 +9,7 @@ import (
 
 func TestDefaultRuleSpecsAndSources(t *testing.T) {
 	specs := firewall.DefaultRuleSpecs()
-	wantSpecs := []string{"22", "80", "443", "8080", "8081", "3000", "8000"}
+	wantSpecs := []string{"22", "80", "443", "8080", "8081", "3000", "8000", "2377/tcp", "7946/tcp", "7946/udp", "4789/udp"}
 	if !reflect.DeepEqual(specs, wantSpecs) {
 		t.Fatalf("DefaultRuleSpecs() = %v, want %v", specs, wantSpecs)
 	}
@@ -42,7 +42,7 @@ func TestBuildDefaultRulesBuiltin(t *testing.T) {
 		t.Fatalf("BuildDefaultRules unexpected error: %v", err)
 	}
 
-	wantSpecs := []string{"22/tcp", "80/tcp", "443/tcp", "8080/tcp", "8081/tcp", "3000/tcp", "8000/tcp"}
+	wantSpecs := []string{"22/tcp", "80/tcp", "443/tcp", "8080/tcp", "8081/tcp", "3000/tcp", "8000/tcp", "2377/tcp", "7946/tcp", "7946/udp", "4789/udp"}
 	if len(rules) != len(wantSpecs) {
 		t.Fatalf("expected %d rules, got %d", len(wantSpecs), len(rules))
 	}

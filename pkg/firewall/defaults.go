@@ -8,13 +8,13 @@ import (
 // DefaultRuleSpecs returns a fresh slice of the built-in default firewall rule specs.
 //
 // Returns:
-//   - []string: default rule specs ("22", "80", "443", "8080", "8081", "3000", "8000").
+//   - []string: default rule specs ("22", "80", "443", "8080", "8081", "3000", "8000", "2377/tcp", "7946/tcp", "7946/udp", "4789/udp").
 //
 // Example:
 //
 //	specs := firewall.DefaultRuleSpecs()
 func DefaultRuleSpecs() []string {
-	return []string{"22", "80", "443", "8080", "8081", "3000", "8000"}
+	return []string{"22", "80", "443", "8080", "8081", "3000", "8000", "2377/tcp", "7946/tcp", "7946/udp", "4789/udp"}
 }
 
 // DefaultSources returns a fresh slice of the built-in default firewall sources.

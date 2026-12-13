@@ -857,7 +857,7 @@ func TestCreateServerFirewallLifecycle(t *testing.T) {
 		if !ok {
 			t.Fatalf("expected firewall to be created for server-999")
 		}
-		wantSpecs := []string{"22/tcp", "80/tcp", "443/tcp", "8080/tcp", "8081/tcp", "3000/tcp", "8000/tcp"}
+		wantSpecs := []string{"22/tcp", "80/tcp", "443/tcp", "8080/tcp", "8081/tcp", "3000/tcp", "8000/tcp", "2377/tcp", "7946/tcp", "7946/udp", "4789/udp"}
 		if len(fw.InboundRules) != len(wantSpecs) {
 			t.Fatalf("expected %d built-in rules, got %+v", len(wantSpecs), fw.InboundRules)
 		}

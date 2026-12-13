@@ -37,7 +37,7 @@ New installations write a `firewall` section into `~/.dev-vps/config.json`:
 ```json
 {
   "firewall": {
-    "default_rules": ["22", "80", "443", "8080", "8081", "3000", "8000"],
+    "default_rules": ["22", "80", "443", "8080", "8081", "3000", "8000", "2377/tcp", "7946/tcp", "7946/udp", "4789/udp"],
     "default_sources": ["0.0.0.0/0", "::/0"]
   }
 }

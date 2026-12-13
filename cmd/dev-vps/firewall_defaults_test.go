@@ -26,7 +26,7 @@ func TestResolveFirewallDefaults(t *testing.T) {
 			t.Fatalf("unexpected error: %v", err)
 		}
 
-		wantSpecs := []string{"22/tcp", "80/tcp", "443/tcp", "8080/tcp", "8081/tcp", "3000/tcp", "8000/tcp"}
+		wantSpecs := []string{"22/tcp", "80/tcp", "443/tcp", "8080/tcp", "8081/tcp", "3000/tcp", "8000/tcp", "2377/tcp", "7946/tcp", "7946/udp", "4789/udp"}
 		if len(rules) != len(wantSpecs) {
 			t.Fatalf("expected %d rules, got %d: %+v", len(wantSpecs), len(rules), rules)
 		}

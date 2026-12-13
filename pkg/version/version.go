@@ -2,7 +2,7 @@
 package version
 
 // Version holds the semantic version string of the binary.
-var Version = "1.4.0"
+var Version = "1.5.0"
 
 // Current returns the current semantic version string.
 func Current() string {

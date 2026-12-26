@@ -28,10 +28,15 @@ jobs:
       - name: Package release binaries
         run: ./scripts/package-release.sh
 
+      - name: Resolve release notes
+        id: release_notes
+        run: ./scripts/resolve-release-notes.sh
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
             dist/dev-vps-*
             dist/checksums.txt
-          generate_release_notes: true
+          body_path: ${{ steps.release_notes.outputs.body_path }}
+          generate_release_notes: ${{ steps.release_notes.outputs.generate_release_notes }}

@@ -121,15 +121,15 @@ Defaults: `--mount auto`, `--fs ext4`.
   - [ ] Tests: each flag path, conflict errors, mount called for `auto` and not for `manual`, mount failure is non-fatal, destroy default keeps volumes, destroy with flag deletes them.
 - Done when: tests pass; destroy without the flag never calls `DeleteVolume`.
 
-### Phase 7: `dev-vps ai` context command [STATUS: TODO]
+### Phase 7: `dev-vps ai` context command [STATUS: DONE]
 - Goal: one command that prints the environment context for an AI agent.
 - Tasks:
-  - [ ] Add `cmd/dev-vps/ai.go`. Fetch servers live from the API (as `list` does) and fall back to state if the API call fails, noting this in the output.
-  - [ ] Default output is Markdown for LLMs: per server name, ID, status, region, size, public IP, private IP, SSH user, absolute private key path, public key path, attached volumes with mount path and filesystem, firewall rules, and a ready-to-run `ssh -i <key> root@<ip>` line. Also list the useful `dev-vps` commands.
-  - [ ] `--json` flag for machine-readable output; optional `[name-or-id]` to limit to one server.
-  - [ ] Never print private key contents, only paths.
-  - [ ] Output with no servers states that none exist and how to run `dev-vps create`.
-  - [ ] Tests: golden-style output checks for the Markdown and JSON, no key contents leaked, no-server case.
+  - [x] Add `cmd/dev-vps/ai.go`. Fetch servers live from the API (as `list` does) and fall back to state if the API call fails, noting this in the output.
+  - [x] Default output is Markdown for LLMs: per server name, ID, status, region, size, public IP, private IP, SSH user, absolute private key path, public key path, attached volumes with mount path and filesystem, firewall rules, and a ready-to-run `ssh -i <key> root@<ip>` line. Also list the useful `dev-vps` commands.
+  - [x] `--json` flag for machine-readable output; optional `[name-or-id]` to limit to one server.
+  - [x] Never print private key contents, only paths.
+  - [x] Output with no servers states that none exist and how to run `dev-vps create`.
+  - [x] Tests: golden-style output checks for the Markdown and JSON, no key contents leaked, no-server case.
 - Done when: `dev-vps ai` prints accurate context; tests pass.
 
 ### Phase 8: Docs [STATUS: TODO]

@@ -132,11 +132,11 @@ Defaults: `--mount auto`, `--fs ext4`.
   - [x] Tests: golden-style output checks for the Markdown and JSON, no key contents leaked, no-server case.
 - Done when: `dev-vps ai` prints accurate context; tests pass.
 
-### Phase 8: Docs [STATUS: TODO]
+### Phase 8: Docs [STATUS: DONE]
 - Goal: document the features.
 - Tasks:
-  - [ ] README: volume commands, mount modes and filesystems, create flags, destroy `--delete-volumes`, `ai` command, `ssh create --key-name`.
-  - [ ] Tick the items in `TODO.md`.
+  - [x] README: volume commands, mount modes and filesystems, create flags, destroy `--delete-volumes`, `ai` command, `ssh create --key-name`.
+  - [x] Tick the items in `TODO.md`.
 - Done when: README examples match the real `--help` output.
 
 ## Unknowns, risks, assumptions

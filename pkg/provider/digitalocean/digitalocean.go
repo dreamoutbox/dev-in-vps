@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,11 +23,14 @@ import (
 const (
 	// DefaultImage is the base OS distribution used for dev VPS instances.
 	DefaultImage = "ubuntu-24-04-x64"
+	// defaultActionPollInterval is the interval between polling DigitalOcean action status.
+	defaultActionPollInterval = 2 * time.Second
 )
 
 // Client provides an adapter to interact with the DigitalOcean API.
 type Client struct {
-	client *godo.Client
+	client             *godo.Client
+	actionPollInterval time.Duration
 }
 
 // Option configures a Client instance.
@@ -50,6 +54,26 @@ func WithBaseURL(rawURL string) Option {
 	}
 }
 
+// WithActionPollInterval overrides the interval used to poll asynchronous DigitalOcean actions.
+// Non-positive durations are ignored.
+//
+// Input args:
+//   - d: positive polling interval duration.
+//
+// Returns:
+//   - Option: functional option configuring Client.
+//
+// Example:
+//
+//	client := digitalocean.New(token, digitalocean.WithActionPollInterval(time.Millisecond))
+func WithActionPollInterval(d time.Duration) Option {
+	return func(c *Client) {
+		if d > 0 {
+			c.actionPollInterval = d
+		}
+	}
+}
+
 // New creates a new DigitalOcean provider client using the supplied token.
 //
 // Input args:
@@ -66,7 +90,8 @@ func New(token string, opts ...Option) *Client {
 	tokenSource := oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token})
 	oauthClient := oauth2.NewClient(context.Background(), tokenSource)
 	c := &Client{
-		client: godo.NewClient(oauthClient),
+		client:             godo.NewClient(oauthClient),
+		actionPollInterval: defaultActionPollInterval,
 	}
 	for _, opt := range opts {
 		opt(c)
@@ -257,6 +282,11 @@ func dropletToServerInfo(droplet *godo.Droplet) *provider.ServerInfo {
 		regionSlug = droplet.Region.Slug
 	}
 
+	var volumeIDs []string
+	if len(droplet.VolumeIDs) > 0 {
+		volumeIDs = slices.Clone(droplet.VolumeIDs)
+	}
+
 	return &provider.ServerInfo{
 		ID:               strconv.Itoa(droplet.ID),
 		Name:             droplet.Name,
@@ -266,6 +296,7 @@ func dropletToServerInfo(droplet *godo.Droplet) *provider.ServerInfo {
 		IPAddress:        ip,
 		PrivateIPAddress: privateIP,
 		Status:           mapDropletStatus(droplet.Status),
+		VolumeIDs:        volumeIDs,
 		CreatedAt:        createdAt,
 	}
 }
@@ -300,6 +331,11 @@ func (c *Client) CreateServer(ctx context.Context, req provider.CreateServerRequ
 		}
 	}
 
+	var volumes []godo.DropletCreateVolume
+	for _, id := range req.Volumes {
+		volumes = append(volumes, godo.DropletCreateVolume{ID: id})
+	}
+
 	createReq := &godo.DropletCreateRequest{
 		Name:     req.Name,
 		Region:   req.Region,
@@ -308,6 +344,7 @@ func (c *Client) CreateServer(ctx context.Context, req provider.CreateServerRequ
 		SSHKeys:  sshKeys,
 		UserData: req.UserData,
 		Tags:     tags,
+		Volumes:  volumes,
 	}
 
 	droplet, _, err := c.client.Droplets.Create(ctx, createReq)

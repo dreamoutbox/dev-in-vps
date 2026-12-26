@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/dreamoutbox/dev-in-vps/pkg/config"
 	"github.com/dreamoutbox/dev-in-vps/pkg/provider"
@@ -51,6 +52,10 @@ func newProviderFromConfig(cfg *config.Config) (provider.Provider, error) {
 //
 //	rec := ServerInfoToRecord(info)
 func ServerInfoToRecord(info provider.ServerInfo) config.ServerRecord {
+	var volumeIDs []string
+	if len(info.VolumeIDs) > 0 {
+		volumeIDs = slices.Clone(info.VolumeIDs)
+	}
 	return config.ServerRecord{
 		ID:               info.ID,
 		Name:             info.Name,
@@ -60,6 +65,7 @@ func ServerInfoToRecord(info provider.ServerInfo) config.ServerRecord {
 		IPAddress:        info.IPAddress,
 		PrivateIPAddress: info.PrivateIPAddress,
 		Status:           info.Status,
+		VolumeIDs:        volumeIDs,
 		CreatedAt:        info.CreatedAt,
 	}
 }

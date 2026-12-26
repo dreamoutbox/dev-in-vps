@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -27,6 +29,7 @@ type mockProvider struct {
 	sizes             []provider.Size
 	servers           map[string]*provider.ServerInfo
 	firewalls         map[string]*provider.FirewallInfo
+	volumes           map[string]*provider.VolumeInfo
 	keysEnsured       map[string]string
 	createdReqs       []provider.CreateServerRequest
 	deletedServer     []string
@@ -47,6 +50,7 @@ func newMockProvider() *mockProvider {
 		},
 		servers:     make(map[string]*provider.ServerInfo),
 		firewalls:   make(map[string]*provider.FirewallInfo),
+		volumes:     make(map[string]*provider.VolumeInfo),
 		keysEnsured: make(map[string]string),
 	}
 }
@@ -181,6 +185,154 @@ func (m *mockProvider) DeleteFirewall(ctx context.Context, serverID string) erro
 	}
 	delete(m.firewalls, serverID)
 	return nil
+}
+
+func (m *mockProvider) CreateVolume(ctx context.Context, req provider.CreateVolumeRequest) (*provider.VolumeInfo, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.callLog = append(m.callLog, "CreateVolume:"+req.Name)
+	if err := provider.ValidateVolumeSizeGB(req.SizeGB); err != nil {
+		return nil, err
+	}
+	if req.FilesystemType != "" && !req.FilesystemType.IsValid() {
+		return nil, fmt.Errorf("unsupported volume filesystem: %q", req.FilesystemType)
+	}
+	id := "vol-" + req.Name
+	info := &provider.VolumeInfo{
+		ID:             id,
+		Name:           req.Name,
+		Region:         req.Region,
+		SizeGB:         req.SizeGB,
+		FilesystemType: req.FilesystemType.String(),
+		CreatedAt:      time.Now(),
+	}
+	m.volumes[id] = info
+	return cloneMockVolumeInfo(info), nil
+}
+
+func (m *mockProvider) ListVolumes(ctx context.Context) ([]provider.VolumeInfo, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.callLog = append(m.callLog, "ListVolumes")
+	out := make([]provider.VolumeInfo, 0, len(m.volumes))
+	for _, v := range m.volumes {
+		out = append(out, *cloneMockVolumeInfo(v))
+	}
+	return out, nil
+}
+
+func (m *mockProvider) GetVolume(ctx context.Context, nameOrID string) (*provider.VolumeInfo, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.callLog = append(m.callLog, "GetVolume:"+nameOrID)
+	vol := m.findVolumeLocked(nameOrID)
+	if vol == nil {
+		return nil, provider.ErrVolumeNotFound
+	}
+	return cloneMockVolumeInfo(vol), nil
+}
+
+func (m *mockProvider) AttachVolume(ctx context.Context, volumeID string, serverID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.callLog = append(m.callLog, "AttachVolume:"+volumeID+":"+serverID)
+	vol := m.findVolumeLocked(volumeID)
+	if vol == nil {
+		return provider.ErrVolumeNotFound
+	}
+	srv, ok := m.servers[serverID]
+	if !ok {
+		return fmt.Errorf("server %s not found", serverID)
+	}
+	if vol.Region != srv.Region {
+		return fmt.Errorf("volume %s is in region %q, cannot attach to server %s in region %q", vol.ID, vol.Region, srv.ID, srv.Region)
+	}
+	if !slices.Contains(vol.DropletIDs, serverID) {
+		vol.DropletIDs = append(vol.DropletIDs, serverID)
+	}
+	if !slices.Contains(srv.VolumeIDs, vol.ID) {
+		srv.VolumeIDs = append(srv.VolumeIDs, vol.ID)
+	}
+	return nil
+}
+
+func (m *mockProvider) DetachVolume(ctx context.Context, volumeID string, serverID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.callLog = append(m.callLog, "DetachVolume:"+volumeID+":"+serverID)
+	vol := m.findVolumeLocked(volumeID)
+	if vol == nil {
+		return provider.ErrVolumeNotFound
+	}
+	vol.DropletIDs = removeMockString(vol.DropletIDs, serverID)
+	if srv, ok := m.servers[serverID]; ok {
+		srv.VolumeIDs = removeMockString(srv.VolumeIDs, vol.ID)
+	}
+	return nil
+}
+
+func (m *mockProvider) ResizeVolume(ctx context.Context, volumeID string, sizeGB int) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.callLog = append(m.callLog, "ResizeVolume:"+volumeID)
+	if err := provider.ValidateVolumeSizeGB(sizeGB); err != nil {
+		return err
+	}
+	vol := m.findVolumeLocked(volumeID)
+	if vol == nil {
+		return provider.ErrVolumeNotFound
+	}
+	vol.SizeGB = sizeGB
+	return nil
+}
+
+func (m *mockProvider) DeleteVolume(ctx context.Context, volumeID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.callLog = append(m.callLog, "DeleteVolume:"+volumeID)
+	vol := m.findVolumeLocked(volumeID)
+	if vol == nil {
+		return provider.ErrVolumeNotFound
+	}
+	delete(m.volumes, vol.ID)
+	return nil
+}
+
+func (m *mockProvider) findVolumeLocked(nameOrID string) *provider.VolumeInfo {
+	if vol, ok := m.volumes[nameOrID]; ok {
+		return vol
+	}
+	for _, vol := range m.volumes {
+		if vol.Name == nameOrID {
+			return vol
+		}
+	}
+	return nil
+}
+
+func cloneMockVolumeInfo(vol *provider.VolumeInfo) *provider.VolumeInfo {
+	if vol == nil {
+		return nil
+	}
+	copied := *vol
+	if len(vol.DropletIDs) > 0 {
+		copied.DropletIDs = slices.Clone(vol.DropletIDs)
+	}
+	return &copied
+}
+
+func removeMockString(values []string, target string) []string {
+	out := make([]string, 0, len(values))
+	for _, v := range values {
+		if v == target {
+			continue
+		}
+		out = append(out, v)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func cloneMockFirewallInfo(fw *provider.FirewallInfo) *provider.FirewallInfo {

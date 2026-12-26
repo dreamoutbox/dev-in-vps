@@ -42,13 +42,14 @@ type Size struct {
 
 // CreateServerRequest holds the parameters needed to provision a new VPS instance.
 type CreateServerRequest struct {
-	Name         string   `json:"name"`
-	Region       string   `json:"region"`
-	Size         string   `json:"size"`
-	Image        string   `json:"image"`
-	SSHKeyID     string   `json:"ssh_key_id"`
-	UserData     string   `json:"user_data"`
-	Tags         []string `json:"tags"`
+	Name     string   `json:"name"`
+	Region   string   `json:"region"`
+	Size     string   `json:"size"`
+	Image    string   `json:"image"`
+	SSHKeyID string   `json:"ssh_key_id"`
+	UserData string   `json:"user_data"`
+	Tags     []string `json:"tags"`
+	Volumes  []string `json:"volumes,omitempty"`
 }
 
 // ServerInfo represents the current status and network details of a remote server.
@@ -61,6 +62,7 @@ type ServerInfo struct {
 	IPAddress        string             `json:"ip_address"`
 	PrivateIPAddress string             `json:"private_ip_address"`
 	Status           types.ServerStatus `json:"status"`
+	VolumeIDs        []string           `json:"volume_ids,omitempty"`
 	CreatedAt        time.Time          `json:"created_at"`
 }
 
@@ -112,6 +114,27 @@ type Provider interface {
 	// DeleteFirewall deletes the dev-vps managed firewall attached to the server.
 	// Returns nil if no managed firewall exists.
 	DeleteFirewall(ctx context.Context, serverID string) error
+
+	// CreateVolume provisions a new block storage volume tagged with dev-vps.
+	CreateVolume(ctx context.Context, req CreateVolumeRequest) (*VolumeInfo, error)
+
+	// ListVolumes returns all block storage volumes tagged with dev-vps.
+	ListVolumes(ctx context.Context) ([]VolumeInfo, error)
+
+	// GetVolume fetches a block storage volume by ID or name, or ErrVolumeNotFound.
+	GetVolume(ctx context.Context, nameOrID string) (*VolumeInfo, error)
+
+	// AttachVolume attaches a volume to a server in the same region and waits for completion.
+	AttachVolume(ctx context.Context, volumeID string, serverID string) error
+
+	// DetachVolume detaches a volume from a server and waits for completion.
+	DetachVolume(ctx context.Context, volumeID string, serverID string) error
+
+	// ResizeVolume grows a volume to sizeGB and waits for completion.
+	ResizeVolume(ctx context.Context, volumeID string, sizeGB int) error
+
+	// DeleteVolume deletes a block storage volume by ID.
+	DeleteVolume(ctx context.Context, volumeID string) error
 }
 
 // ResolveDigitalOceanToken resolves the DigitalOcean API token from environment or config.

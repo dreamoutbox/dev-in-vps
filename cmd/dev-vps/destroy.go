@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -11,6 +12,15 @@ import (
 	"github.com/dreamoutbox/dev-in-vps/pkg/provider"
 	"github.com/dreamoutbox/dev-in-vps/pkg/ui"
 	"github.com/spf13/cobra"
+)
+
+var (
+	// destroyVolumeDeletePollInterval controls how often destroy polls for async volume
+	// detachment after deleting a server (overridable in tests).
+	destroyVolumeDeletePollInterval = 2 * time.Second
+	// destroyVolumeDeleteTimeout bounds how long destroy waits for async volume detachment
+	// after deleting a server (overridable in tests).
+	destroyVolumeDeleteTimeout = 60 * time.Second
 )
 
 type destroyOptions struct {
@@ -97,7 +107,7 @@ func runDestroyServer(cmd *cobra.Command, args []string, opts *destroyOptions) e
 		return fmt.Errorf("failed to destroy server %s: %w", targetID, err)
 	}
 
-	handleDestroyedServerVolumes(ctx, cmd, prov, attachedVolumes, opts.deleteVolumes)
+	handleDestroyedServerVolumes(ctx, cmd, prov, targetID, attachedVolumes, opts.deleteVolumes)
 
 	// Clean up local state
 	st.RemoveServer(targetName)
@@ -191,6 +201,7 @@ func handleDestroyedServerVolumes(
 	ctx context.Context,
 	cmd *cobra.Command,
 	prov provider.Provider,
+	targetID string,
 	volumes []provider.VolumeInfo,
 	deleteVolumes bool,
 ) {
@@ -206,11 +217,69 @@ func handleDestroyedServerVolumes(
 
 	for _, vol := range volumes {
 		label := formatVolumeLabel(vol)
-		if err := prov.DeleteVolume(ctx, vol.ID); err != nil {
+		if err := deleteVolumeAfterServerDestroy(ctx, cmd, prov, targetID, vol); err != nil {
 			cmd.PrintErrf("Warning: failed to delete volume %s: %v\n", label, err)
 			continue
 		}
 		cmd.Printf("Deleted volume %s.\n", label)
+	}
+}
+
+// deleteVolumeAfterServerDestroy deletes vol after its server has been destroyed.
+// DigitalOcean detaches volumes asynchronously after DELETE /v2/droplets/<id>, so
+// when DeleteVolume returns provider.ErrVolumeAttached it polls until the volume
+// detaches from targetID (or fails immediately if attached to a different server).
+func deleteVolumeAfterServerDestroy(
+	ctx context.Context,
+	cmd *cobra.Command,
+	prov provider.Provider,
+	targetID string,
+	vol provider.VolumeInfo,
+) error {
+	label := formatVolumeLabel(vol)
+	err := prov.DeleteVolume(ctx, vol.ID)
+	if err == nil || errors.Is(err, provider.ErrVolumeNotFound) {
+		return nil
+	}
+	if !errors.Is(err, provider.ErrVolumeAttached) {
+		return err
+	}
+
+	cmd.Printf("Waiting for volume %s to detach after server deletion...\n", label)
+	lastErr := err
+
+	waitCtx, cancel := context.WithTimeout(ctx, destroyVolumeDeleteTimeout)
+	defer cancel()
+
+	ticker := time.NewTicker(destroyVolumeDeletePollInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-waitCtx.Done():
+			return fmt.Errorf("timed out waiting for volume %s to detach: %w", label, lastErr)
+		case <-ticker.C:
+			current, getErr := prov.GetVolume(waitCtx, vol.ID)
+			if errors.Is(getErr, provider.ErrVolumeNotFound) {
+				return nil
+			}
+			if getErr == nil && len(current.DropletIDs) > 0 {
+				if !slices.Contains(current.DropletIDs, targetID) {
+					return fmt.Errorf("volume %s is attached to another server (%s)", label, strings.Join(current.DropletIDs, ", "))
+				}
+				continue
+			}
+
+			delErr := prov.DeleteVolume(waitCtx, vol.ID)
+			if delErr == nil || errors.Is(delErr, provider.ErrVolumeNotFound) {
+				return nil
+			}
+			if errors.Is(delErr, provider.ErrVolumeAttached) {
+				lastErr = delErr
+				continue
+			}
+			return delErr
+		}
 	}
 }
 

@@ -177,8 +177,14 @@ func TestDigitalOceanVolumes(t *testing.T) {
 				}
 				_ = json.NewEncoder(w).Encode(map[string]*godo.Volume{"volume": vol})
 			case http.MethodDelete:
-				if _, ok := volumes[volID]; !ok {
+				vol, ok := volumes[volID]
+				if !ok {
 					http.NotFound(w, r)
+					return
+				}
+				if len(vol.DropletIDs) > 0 {
+					w.WriteHeader(http.StatusConflict)
+					_ = json.NewEncoder(w).Encode(map[string]string{"id": "conflict", "message": "attached volume cannot be deleted"})
 					return
 				}
 				delete(volumes, volID)
@@ -516,6 +522,19 @@ func TestDigitalOceanVolumes(t *testing.T) {
 		err := client.DeleteVolume(ctx, "vol-managed-1")
 		if !errors.Is(err, provider.ErrVolumeNotFound) {
 			t.Errorf("expected ErrVolumeNotFound on second delete, got: %v", err)
+		}
+	})
+
+	t.Run("DeleteVolume maps 409 conflict to ErrVolumeAttached", func(t *testing.T) {
+		volumes["vol-attached"] = &godo.Volume{
+			ID:         "vol-attached",
+			Name:       "busy-vol",
+			Region:     &godo.Region{Slug: "nyc1"},
+			DropletIDs: []int{1001},
+		}
+		err := client.DeleteVolume(ctx, "vol-attached")
+		if !errors.Is(err, provider.ErrVolumeAttached) {
+			t.Errorf("expected ErrVolumeAttached on 409 conflict, got: %v", err)
 		}
 	})
 

@@ -242,14 +242,7 @@ func runCreateServer(cmd *cobra.Command, opts *createOptions) error {
 		volumeSummary = finalizeCreatedServerVolume(ctx, cmd, activeInfo, targetVol, volPlan)
 	}
 
-	var reuseCmd strings.Builder
-	reuseCmd.WriteString(fmt.Sprintf("dev-vps create --name %s --region %s --size %s", activeInfo.Name, activeInfo.Region, activeInfo.Size))
-	if opts.initScript != "" {
-		reuseCmd.WriteString(fmt.Sprintf(" --init-script %s", opts.initScript))
-	}
-	if customBaseDir != "" {
-		reuseCmd.WriteString(fmt.Sprintf(" --home-dir %s", customBaseDir))
-	}
+	reuseCmd := formatCreateReuseCommand(activeInfo, opts, volPlan, targetVol, customBaseDir)
 
 	cmd.Printf("\nDev server created successfully!\n")
 	cmd.Printf("  Name:        %s\n", activeInfo.Name)
@@ -267,10 +260,73 @@ func runCreateServer(cmd *cobra.Command, opts *createOptions) error {
 		cmd.Printf("  Volume:      %s\n", volumeSummary)
 	}
 	cmd.Printf("  Status:      %s\n\n", activeInfo.Status)
-	cmd.Printf("Create command for reuse:\n  %s\n\n", reuseCmd.String())
+	cmd.Printf("Create command for reuse:\n  %s\n\n", reuseCmd)
 	cmd.Printf("Connect to server:\n  dev-vps ssh %s\n", activeInfo.Name)
 
 	return nil
+}
+
+// formatCreateReuseCommand builds a repeatable `dev-vps create` command line reflecting
+// the created server's configuration, volume settings, SSH key name, init script, and home dir.
+// It omits --volume-fs when mount mode is manual so the printed command stays valid.
+//
+// Input args:
+//   - activeInfo: provisioned and active server metadata.
+//   - opts: parsed CLI options from the create invocation.
+//   - volPlan: resolved volume action, mount mode, filesystem, and new volume settings.
+//   - targetVol: created or attached volume metadata, or nil when no volume was attached.
+//   - homeDir: custom configuration directory override, or empty for default.
+//
+// Returns:
+//   - string: formatted `dev-vps create ...` command suitable for reuse.
+//
+// Example:
+//
+//	cmdStr := formatCreateReuseCommand(activeInfo, opts, volPlan, targetVol, "")
+func formatCreateReuseCommand(
+	activeInfo *provider.ServerInfo,
+	opts *createOptions,
+	volPlan createVolumePlan,
+	targetVol *provider.VolumeInfo,
+	homeDir string,
+) string {
+	var reuseCmd strings.Builder
+	reuseCmd.WriteString(fmt.Sprintf("dev-vps create --name %s --region %s --size %s", activeInfo.Name, activeInfo.Region, activeInfo.Size))
+
+	switch volPlan.action {
+	case types.CreateVolumeNew:
+		reuseCmd.WriteString(fmt.Sprintf(" --new-volume-size %d --new-volume-name %s --volume-mount %s", volPlan.newSizeGB, volPlan.newName, volPlan.mountMode))
+		if volPlan.mountMode == types.VolumeMountAuto {
+			reuseCmd.WriteString(fmt.Sprintf(" --volume-fs %s", volPlan.fs))
+		}
+	case types.CreateVolumeExisting:
+		if targetVol != nil {
+			reuseCmd.WriteString(fmt.Sprintf(" --volume %s --volume-mount %s", targetVol.Name, volPlan.mountMode))
+			if volPlan.mountMode == types.VolumeMountAuto {
+				fs := volPlan.fs
+				if parsedFS, err := types.ParseVolumeFilesystem(targetVol.FilesystemType); err == nil {
+					fs = parsedFS
+				}
+				reuseCmd.WriteString(fmt.Sprintf(" --volume-fs %s", fs))
+			}
+		}
+	case types.CreateVolumeNone:
+		if opts.noVolume {
+			reuseCmd.WriteString(" --no-volume")
+		}
+	}
+
+	if opts.sshKeyName != "" {
+		reuseCmd.WriteString(fmt.Sprintf(" --ssh-key-name %s", opts.sshKeyName))
+	}
+	if opts.initScript != "" {
+		reuseCmd.WriteString(fmt.Sprintf(" --init-script %s", opts.initScript))
+	}
+	if homeDir != "" {
+		reuseCmd.WriteString(fmt.Sprintf(" --home-dir %s", homeDir))
+	}
+
+	return reuseCmd.String()
 }
 
 // validateCreateVolumeFlags checks volume flag combinations, mount mode, filesystem,

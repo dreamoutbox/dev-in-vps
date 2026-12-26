@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dreamoutbox/dev-in-vps/pkg/config"
 	"github.com/dreamoutbox/dev-in-vps/pkg/provider"
@@ -60,6 +62,10 @@ func TestCreateCommandVolumeFlags(t *testing.T) {
 		if !strings.Contains(stdout, "app-data") || !strings.Contains(stdout, volume.MountPoint("app-data")) {
 			t.Errorf("expected attached volume summary in stdout:\n%s", stdout)
 		}
+		expectedReuse := "dev-vps create --name dev-1 --region nyc1 --size s-2vcpu-4gb --volume app-data --volume-mount auto --volume-fs ext4"
+		if !strings.Contains(stdout, expectedReuse) {
+			t.Errorf("expected reuse command %q in stdout:\n%s", expectedReuse, stdout)
+		}
 
 		st, err := config.LoadState(homeDir)
 		if err != nil {
@@ -99,6 +105,10 @@ func TestCreateCommandVolumeFlags(t *testing.T) {
 		}
 		if !strings.Contains(stdout, "dev-2-data") || !strings.Contains(stdout, "30 GB") {
 			t.Errorf("expected volume info in stdout:\n%s", stdout)
+		}
+		expectedReuse := "dev-vps create --name dev-2 --region nyc1 --size s-2vcpu-4gb --new-volume-size 30 --new-volume-name dev-2-data --volume-mount auto --volume-fs ext4"
+		if !strings.Contains(stdout, expectedReuse) {
+			t.Errorf("expected reuse command %q in stdout:\n%s", expectedReuse, stdout)
 		}
 	})
 
@@ -280,6 +290,125 @@ func TestCreateCommandVolumeFlags(t *testing.T) {
 	})
 }
 
+func TestFormatCreateReuseCommand(t *testing.T) {
+	server := &provider.ServerInfo{
+		Name:   "test1",
+		Region: "sgp1",
+		Size:   "s-1vcpu-1gb",
+	}
+
+	t.Run("new volume auto mode with xfs and ssh key name", func(t *testing.T) {
+		got := formatCreateReuseCommand(
+			server,
+			&createOptions{sshKeyName: "my-key"},
+			createVolumePlan{
+				action:    types.CreateVolumeNew,
+				newSizeGB: 25,
+				newName:   "test1-data",
+				mountMode: types.VolumeMountAuto,
+				fs:        types.VolumeFSXFS,
+			},
+			&provider.VolumeInfo{Name: "test1-data"},
+			"",
+		)
+		want := "dev-vps create --name test1 --region sgp1 --size s-1vcpu-1gb --new-volume-size 25 --new-volume-name test1-data --volume-mount auto --volume-fs xfs --ssh-key-name my-key"
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("new volume manual mode omits volume-fs", func(t *testing.T) {
+		got := formatCreateReuseCommand(
+			server,
+			&createOptions{},
+			createVolumePlan{
+				action:    types.CreateVolumeNew,
+				newSizeGB: 20,
+				newName:   "raw-store",
+				mountMode: types.VolumeMountManual,
+				fs:        types.VolumeFSExt4,
+			},
+			&provider.VolumeInfo{Name: "raw-store"},
+			"",
+		)
+		want := "dev-vps create --name test1 --region sgp1 --size s-1vcpu-1gb --new-volume-size 20 --new-volume-name raw-store --volume-mount manual"
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+		if strings.Contains(got, "--volume-fs") {
+			t.Errorf("manual reuse command must not include --volume-fs: %q", got)
+		}
+	})
+
+	t.Run("existing volume uses volume filesystem when valid", func(t *testing.T) {
+		got := formatCreateReuseCommand(
+			server,
+			&createOptions{},
+			createVolumePlan{
+				action:    types.CreateVolumeExisting,
+				mountMode: types.VolumeMountAuto,
+				fs:        types.VolumeFSExt4,
+			},
+			&provider.VolumeInfo{Name: "existing-xfs", FilesystemType: "xfs"},
+			"",
+		)
+		want := "dev-vps create --name test1 --region sgp1 --size s-1vcpu-1gb --volume existing-xfs --volume-mount auto --volume-fs xfs"
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("no-volume flag is preserved", func(t *testing.T) {
+		got := formatCreateReuseCommand(
+			server,
+			&createOptions{noVolume: true},
+			createVolumePlan{action: types.CreateVolumeNone},
+			nil,
+			"",
+		)
+		want := "dev-vps create --name test1 --region sgp1 --size s-1vcpu-1gb --no-volume"
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	})
+}
+
+type asyncDetachVolumeProvider struct {
+	*mockProvider
+	attachedDeleteAttempts int
+	pollsUntilDetached     int
+	getCalls               int
+	overrideOtherServerID  string
+}
+
+func (p *asyncDetachVolumeProvider) GetVolume(ctx context.Context, nameOrID string) (*provider.VolumeInfo, error) {
+	p.getCalls++
+	vol, err := p.mockProvider.GetVolume(ctx, nameOrID)
+	if err != nil {
+		return nil, err
+	}
+	if p.overrideOtherServerID != "" {
+		vol.DropletIDs = []string{p.overrideOtherServerID}
+		return vol, nil
+	}
+	if p.getCalls >= p.pollsUntilDetached {
+		vol.DropletIDs = nil
+	}
+	return vol, nil
+}
+
+func (p *asyncDetachVolumeProvider) DeleteVolume(ctx context.Context, volumeID string) error {
+	vol, err := p.mockProvider.GetVolume(ctx, volumeID)
+	if err != nil {
+		return err
+	}
+	if p.overrideOtherServerID != "" || (p.attachedDeleteAttempts == 0 && len(vol.DropletIDs) > 0 && p.getCalls < p.pollsUntilDetached) {
+		p.attachedDeleteAttempts++
+		return fmt.Errorf("conflict: %w", provider.ErrVolumeAttached)
+	}
+	return p.mockProvider.DeleteVolume(ctx, volumeID)
+}
+
 func TestDestroyCommandVolumeHandling(t *testing.T) {
 	t.Run("default destroy keeps volumes and prints surviving names", func(t *testing.T) {
 		mock := newMockProvider()
@@ -370,6 +499,103 @@ func TestDestroyCommandVolumeHandling(t *testing.T) {
 		}
 		if _, exists := mock.volumes["vol-3"]; !exists {
 			t.Errorf("expected volume to remain untouched")
+		}
+	})
+
+	t.Run("destroy --delete-volumes waits for async detachment after DeleteServer", func(t *testing.T) {
+		oldInterval := destroyVolumeDeletePollInterval
+		oldTimeout := destroyVolumeDeleteTimeout
+		destroyVolumeDeletePollInterval = time.Millisecond
+		destroyVolumeDeleteTimeout = time.Second
+		t.Cleanup(func() {
+			destroyVolumeDeletePollInterval = oldInterval
+			destroyVolumeDeleteTimeout = oldTimeout
+		})
+
+		mock := newMockProvider()
+		mounter := &fakeVolumeMounter{}
+		homeDir := setupVolumeTestEnv(t, mock, mounter)
+
+		seedServer(t, homeDir, mock, "srv-4", "async-box", "nyc1", "203.0.113.14")
+		mock.volumes["vol-4"] = &provider.VolumeInfo{
+			ID:         "vol-4",
+			Name:       "async-data",
+			Region:     "nyc1",
+			SizeGB:     10,
+			DropletIDs: []string{"srv-4"},
+		}
+
+		wrapped := &asyncDetachVolumeProvider{
+			mockProvider:       mock,
+			pollsUntilDetached: 2,
+		}
+		providerFactory = func(cfg *config.Config) (provider.Provider, error) {
+			return wrapped, nil
+		}
+
+		stdout, stderr, err := execVolumeCmd(t, homeDir, "destroy", "async-box", "--delete-volumes", "-y")
+		if err != nil {
+			t.Fatalf("destroy --delete-volumes failed: %v", err)
+		}
+		if _, exists := mock.volumes["vol-4"]; exists {
+			t.Errorf("expected vol-4 to be deleted after async detachment")
+		}
+		if !strings.Contains(stdout, "Waiting for volume async-data") {
+			t.Errorf("expected waiting message in stdout:\n%s", stdout)
+		}
+		if !strings.Contains(stdout, "Deleted volume async-data") {
+			t.Errorf("expected deleted volume confirmation in stdout:\n%s", stdout)
+		}
+		if strings.Contains(stderr, "Warning:") {
+			t.Errorf("expected no warning in stderr, got:\n%s", stderr)
+		}
+		deleteSrvIdx := slices.Index(mock.callLog, "DeleteServer:srv-4")
+		deleteVolIdx := slices.Index(mock.callLog, "DeleteVolume:vol-4")
+		if deleteSrvIdx < 0 || deleteVolIdx < 0 || deleteVolIdx < deleteSrvIdx {
+			t.Errorf("expected DeleteVolume after DeleteServer, got %v", mock.callLog)
+		}
+	})
+
+	t.Run("destroy --delete-volumes fails fast if volume is attached to another server", func(t *testing.T) {
+		oldInterval := destroyVolumeDeletePollInterval
+		oldTimeout := destroyVolumeDeleteTimeout
+		destroyVolumeDeletePollInterval = time.Millisecond
+		destroyVolumeDeleteTimeout = 5 * time.Second
+		t.Cleanup(func() {
+			destroyVolumeDeletePollInterval = oldInterval
+			destroyVolumeDeleteTimeout = oldTimeout
+		})
+
+		mock := newMockProvider()
+		mounter := &fakeVolumeMounter{}
+		homeDir := setupVolumeTestEnv(t, mock, mounter)
+
+		seedServer(t, homeDir, mock, "srv-5", "other-box", "nyc1", "203.0.113.15")
+		mock.volumes["vol-5"] = &provider.VolumeInfo{
+			ID:         "vol-5",
+			Name:       "shared-data",
+			Region:     "nyc1",
+			SizeGB:     10,
+			DropletIDs: []string{"srv-5"},
+		}
+
+		wrapped := &asyncDetachVolumeProvider{
+			mockProvider:          mock,
+			overrideOtherServerID: "srv-other-999",
+		}
+		providerFactory = func(cfg *config.Config) (provider.Provider, error) {
+			return wrapped, nil
+		}
+
+		_, stderr, err := execVolumeCmd(t, homeDir, "destroy", "other-box", "--delete-volumes", "-y")
+		if err != nil {
+			t.Fatalf("destroy should warn rather than fail on volume error: %v", err)
+		}
+		if _, exists := mock.volumes["vol-5"]; !exists {
+			t.Errorf("expected vol-5 to remain untouched when attached to another server")
+		}
+		if !strings.Contains(stderr, "srv-other-999") {
+			t.Errorf("expected warning mentioning other server ID, got stderr:\n%s", stderr)
 		}
 	})
 }

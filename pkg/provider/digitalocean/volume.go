@@ -262,6 +262,9 @@ func (c *Client) DeleteVolume(ctx context.Context, volumeID string) error {
 		if resp != nil && resp.StatusCode == http.StatusNotFound {
 			return provider.ErrVolumeNotFound
 		}
+		if resp != nil && resp.StatusCode == http.StatusConflict {
+			return fmt.Errorf("failed to delete DigitalOcean volume %s: %w: %v", volumeID, provider.ErrVolumeAttached, err)
+		}
 		return wrapVolumeError(fmt.Sprintf("delete DigitalOcean volume %s", volumeID), resp, err)
 	}
 	return nil

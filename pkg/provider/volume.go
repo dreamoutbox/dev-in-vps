@@ -18,6 +18,10 @@ const (
 // ErrVolumeNotFound is returned when a requested block storage volume cannot be found.
 var ErrVolumeNotFound = errors.New("volume not found")
 
+// ErrVolumeAttached is returned when an operation cannot proceed because the volume
+// is still attached to a server (e.g. HTTP 409 on delete).
+var ErrVolumeAttached = errors.New("volume is still attached")
+
 // VolumeInfo represents metadata for a cloud block storage volume.
 type VolumeInfo struct {
 	ID             string    `json:"id"`

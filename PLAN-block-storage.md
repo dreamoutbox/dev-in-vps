@@ -82,13 +82,13 @@ Defaults: `--mount auto`, `--fs ext4`.
   - [x] Tests for the helpers and for loading an old state file without the field.
 - Done when: tests pass; old `state.json` loads unchanged.
 
-### Phase 4: Remote format and mount over SSH [STATUS: TODO]
+### Phase 4: Remote format and mount over SSH [STATUS: DONE]
 - Goal: reusable, idempotent format/mount/unmount of a volume on a server.
 - Tasks:
-  - [ ] Add `pkg/volume/mount.sh` and `pkg/volume/unmount.sh` (header comment with purpose and usage, runnable standalone with `<volume_name> <fs>` args), embedded via `go:embed`.
-  - [ ] Add `pkg/volume/mounter.go`: `Mount(ctx, target, volumeName, fs)` and `Unmount(...)` that pipe the script to `ssh ... bash -s -- <args>` through an injectable executor. Wait for SSH to be reachable, with a timeout.
-  - [ ] Add `pkg/volume/manual_hint.go` to build the manual-mode instructions (device path, `mkfs`, `mount`, fstab line).
-  - [ ] Tests: executor receives the correct script and args; fs enum validated; hint text for ext4 and xfs. Script logic tested with `shellcheck` if available (non-blocking).
+  - [x] Add `pkg/volume/mount.sh` and `pkg/volume/unmount.sh` (header comment with purpose and usage, runnable standalone with `<volume_name> <fs>` args), embedded via `go:embed`.
+  - [x] Add `pkg/volume/mounter.go`: `Mount(ctx, target, volumeName, fs)` and `Unmount(...)` that pipe the script to `ssh ... bash -s -- <args>` through an injectable executor. Wait for SSH to be reachable, with a timeout.
+  - [x] Add `pkg/volume/manual_hint.go` to build the manual-mode instructions (device path, `mkfs`, `mount`, fstab line).
+  - [x] Tests: executor receives the correct script and args; fs enum validated; hint text for ext4 and xfs. Script logic tested with `shellcheck` if available (non-blocking).
 - Done when: tests pass; running `mount.sh` twice on a server is a no-op the second time (manual check).
 
 ### Phase 5: `dev-vps volume` command group [STATUS: TODO]

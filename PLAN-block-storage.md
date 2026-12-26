@@ -62,16 +62,16 @@ Defaults: `--mount auto`, `--fs ext4`.
   - [x] Update `cmd/dev-vps/commands_test.go` for the flag.
 - Done when: tests pass; `dev-vps ssh create` prints the generated name; `--key-name foo` is sent to the provider.
 
-### Phase 2: Volume types and provider layer [STATUS: TODO]
+### Phase 2: Volume types and provider layer [STATUS: DONE]
 - Goal: enums, provider abstraction, and DigitalOcean implementation for volumes, with no CLI yet.
 - Tasks:
-  - [ ] Add `VolumeMountMode` and `VolumeFilesystem` enums with parse/validate helpers in `pkg/types` (one file each), plus tests.
-  - [ ] Add `pkg/provider/volume.go` with `VolumeInfo`, `CreateVolumeRequest` (`Name, Region, SizeGB, FilesystemType` where empty means unformatted), and `ErrVolumeNotFound`.
-  - [ ] Extend the `Provider` interface: `CreateVolume`, `ListVolumes`, `GetVolume` (by name or ID), `AttachVolume`, `DetachVolume`, `ResizeVolume`, `DeleteVolume`. Attach/detach/resize wait for the action to finish.
-  - [ ] Implement in `pkg/provider/digitalocean/volume.go`, following the style of `firewall.go`.
-  - [ ] Add `Volumes []string` to `CreateServerRequest` and wire it into `CreateServer`.
-  - [ ] Update any fake or mock providers in existing tests so they compile.
-  - [ ] Tests in `volume_test.go` using the existing `WithBaseURL` httptest approach: create with and without `filesystem_type`, list filtered by tag, attach, detach, resize, delete, region mismatch error, not found.
+  - [x] Add `VolumeMountMode` and `VolumeFilesystem` enums with parse/validate helpers in `pkg/types` (one file each), plus tests.
+  - [x] Add `pkg/provider/volume.go` with `VolumeInfo`, `CreateVolumeRequest` (`Name, Region, SizeGB, FilesystemType` where empty means unformatted), and `ErrVolumeNotFound`.
+  - [x] Extend the `Provider` interface: `CreateVolume`, `ListVolumes`, `GetVolume` (by name or ID), `AttachVolume`, `DetachVolume`, `ResizeVolume`, `DeleteVolume`. Attach/detach/resize wait for the action to finish.
+  - [x] Implement in `pkg/provider/digitalocean/volume.go`, following the style of `firewall.go`.
+  - [x] Add `Volumes []string` to `CreateServerRequest` and wire it into `CreateServer`.
+  - [x] Update any fake or mock providers in existing tests so they compile.
+  - [x] Tests in `volume_test.go` using the existing `WithBaseURL` httptest approach: create with and without `filesystem_type`, list filtered by tag, attach, detach, resize, delete, region mismatch error, not found.
 - Done when: `go build ./... && go test ./...` pass; every volume method is covered with an httptest server.
 
 ### Phase 3: State tracking for volumes [STATUS: DONE]

@@ -8,8 +8,10 @@ DigitalOcean is the initial cloud provider implemented behind an extensible prov
 
 ## Features
 
-- **Interactive & Headless Creation**: Choose region and server size interactively from live DigitalOcean API slugs or pass flags (`--region`, `--size`, `--name`) for scripting.
-- **Dedicated SSH Key Management**: Automatically generates an Ed25519 key pair in `~/.dev-vps/.ssh/`, uploads it to DigitalOcean via API, and configures permissions (`0700`/`0600`).
+- **Interactive & Headless Creation**: Choose region, server size, and an optional block storage volume interactively from live DigitalOcean API slugs or pass flags (`--region`, `--size`, `--name`, `--volume`, `--new-volume-size`) for scripting.
+- **Dedicated SSH Key Management**: Automatically generates an Ed25519 key pair in `~/.dev-vps/.ssh/`, uploads it to DigitalOcean via API with a generated or custom name (`--key-name` / `--ssh-key-name`), and configures permissions (`0700`/`0600`).
+- **Block Storage Volumes**: Create, list, attach, mount, detach, resize, and delete region-bound volumes (`dev-vps volume`), with `auto` (format if empty, mount at `/mnt/<name>`, persist in `/etc/fstab`) or `manual` mode and `ext4`/`xfs` filesystem selection. Volumes survive `dev-vps destroy` unless `--delete-volumes` is passed.
+- **AI Context Output**: Print live environment context (IPs, SSH key paths without key contents, attached volumes, firewall rules, and useful commands) in Markdown or JSON via `dev-vps ai`.
 - **Automated Server Bootstrap**: Automatically provisions instances with cloud-init user-data from `~/.dev-vps/auto-setup/init.sh`.
 - **Per-Droplet Cloud Firewalls**: Automatically creates a DigitalOcean Cloud Firewall (`dev-vps-<name>`) on `create`, removes it on `destroy`, and manages inbound rules via `dev-vps firewall`.
 - **Seamless SSH Terminal**: One-command terminal connection (`dev-vps ssh [name]`) with auto-selection when only one server is active.
@@ -31,6 +33,8 @@ export DIGITALOCEAN_TOKEN="dop_v1_your_token_here"
 ```
 
 To manage per-droplet cloud firewalls, ensure your DigitalOcean API token includes firewall write scope (otherwise `dev-vps create` warns and leaves the droplet without a managed firewall).
+
+To manage block storage volumes, ensure your DigitalOcean API token includes block storage read and write scope.
 
 ### Firewall Defaults (`~/.dev-vps/config.json`)
 New installations write a `firewall` section into `~/.dev-vps/config.json`:
@@ -81,7 +85,7 @@ Or build binary in the current directory:
 ## Command Reference
 
 ### 1. Create a Dev Server
-Interactive mode (prompts for region, size slug, and server name):
+Interactive mode (prompts for region, size slug, server name, and optional block storage volume):
 ```bash
 dev-vps create
 ```
@@ -90,6 +94,33 @@ Non-interactive / scriptable mode:
 ```bash
 dev-vps create --name my-devbox --region nyc1 --size s-2vcpu-4gb
 ```
+
+With a custom SSH key registration name:
+```bash
+dev-vps create --name my-devbox --region nyc1 --size s-2vcpu-4gb --ssh-key-name my-key
+```
+
+With a new block storage volume (auto-formatted and mounted at `/mnt/<volume-name>`):
+```bash
+dev-vps create --name my-devbox --region nyc1 --size s-2vcpu-4gb \
+  --new-volume-size 25 --new-volume-name my-data --volume-mount auto --volume-fs ext4
+```
+
+With an existing unattached volume in the same region, or skip volume prompts explicitly:
+```bash
+dev-vps create --name my-devbox --region nyc1 --size s-2vcpu-4gb --volume my-data
+dev-vps create --name my-devbox --region nyc1 --size s-2vcpu-4gb --no-volume
+```
+
+Volume flags for `dev-vps create`:
+- `--volume <name-or-id>`: attach an existing block storage volume by name or ID
+- `--new-volume-size <GB>`: create and attach a new block storage volume (`1`–`16000` GB)
+- `--new-volume-name <name>`: name for the new volume (defaults to `<server>-data`)
+- `--no-volume`: skip the volume prompt and attach no volume
+- `--volume-mount <auto|manual>`: mount mode for the attached volume (default `auto`)
+- `--volume-fs <ext4|xfs>`: filesystem type for auto-mounted volume (default `ext4`)
+
+In `auto` mode, `dev-vps` runs an idempotent mount script over SSH after the droplet becomes active (never reformatting a volume that already has a filesystem). In `manual` mode, it attaches the raw device and prints setup commands. If SSH mounting fails, `create` warns and prints the `dev-vps volume mount` command to retry.
 
 Custom init script:
 ```bash
@@ -128,7 +159,14 @@ dev-vps ssh
 Manually generate local Ed25519 key pair and register it with DigitalOcean:
 ```bash
 dev-vps ssh create
+dev-vps ssh create --key-name my-custom-key
 ```
+
+When `--key-name` is omitted, the default registered name is:
+```
+dev-vps-pub-key-<user>-<machine>-<dd-mm-yyyy-HH-MM-SS>
+```
+`<user>` and `<machine>` are read from the public key comment (`user@machine`), falling back to the local OS username and hostname. DigitalOcean deduplicates keys by fingerprint, so reusing an already-registered key keeps its existing name.
 
 ### 5. Destroy a Server
 With interactive confirmation:
@@ -141,7 +179,13 @@ Skip confirmation:
 dev-vps destroy my-devbox --force
 dev-vps destroy my-devbox -y
 ```
-Destroying a server automatically deletes its managed `dev-vps-<name>` firewall before removing the droplet.
+
+Delete attached block storage volumes along with the server:
+```bash
+dev-vps destroy my-devbox --delete-volumes
+dev-vps destroy my-devbox --delete-volumes -y
+```
+Destroying a server automatically deletes its managed `dev-vps-<name>` firewall before removing the droplet. Attached block storage volumes are preserved by default unless `--delete-volumes` is passed.
 
 ### 6. Manage Firewall Rules
 Every droplet created with `dev-vps create` gets a DigitalOcean Cloud Firewall named `dev-vps-<droplet_name>` with allow-all outbound rules (TCP, UDP, ICMP) and the configured default inbound rules. Firewalls you created manually without the `dev-vps-` prefix are never touched.
@@ -190,6 +234,71 @@ dev-vps firewall allow my-droplet 22 -s <your-ip>
 dev-vps firewall deny my-droplet 22 -s any
 ```
 Warning: verify `<your-ip>` matches your actual public IP before removing broad sources, or you can lock yourself out of SSH access.
+
+### 7. Manage Block Storage Volumes
+Volumes managed by `dev-vps` are tagged `dev-vps`, region-bound, and sized between `1` and `16000` GB. Aliases: `vol`, `volumes`.
+
+Mount modes (`--mount`):
+- `auto` (default): formats the volume if empty (`ext4` or `xfs`), mounts it at `/mnt/<name>`, and adds an `/etc/fstab` entry (`defaults,nofail,discard 0 0`). Never reformats an existing filesystem.
+- `manual`: creates/attaches the raw device without formatting and prints the device path and manual `mkfs`/`mount`/`/etc/fstab` commands.
+
+Filesystem types (`--fs`, used with `auto` mode): `ext4` (default) or `xfs`.
+
+Create a volume (prompts for omitted values when interactive):
+```bash
+dev-vps volume create --name my-data --size 25 --region nyc1
+dev-vps volume create --name my-data --size 25 --region nyc1 --mount auto --fs xfs
+dev-vps volume create --name my-raw --size 25 --region nyc1 --mount manual
+```
+
+List volumes as a table or JSON:
+```bash
+dev-vps volume list
+dev-vps volume ls
+dev-vps volume list --json
+```
+
+Attach a volume to a server in the same region:
+```bash
+dev-vps volume attach my-data my-devbox
+dev-vps volume attach my-data my-devbox --mount manual
+dev-vps volume attach my-data my-devbox --mount auto --fs xfs
+```
+
+Format (if empty) and mount an already-attached volume over SSH:
+```bash
+dev-vps volume mount my-data
+dev-vps volume mount my-data my-devbox --fs ext4
+```
+
+Unmount (removes `/etc/fstab` entry) and detach a volume:
+```bash
+dev-vps volume detach my-data
+dev-vps volume detach my-data my-devbox --force
+```
+
+Grow a volume (grow-only; prints `resize2fs` / `xfs_growfs` hint):
+```bash
+dev-vps volume resize my-data --size 50
+```
+
+Delete a detached volume (refuses while attached):
+```bash
+dev-vps volume delete my-data
+dev-vps volume rm my-data -y
+```
+
+### 8. AI Environment Context
+Print a Markdown or JSON summary of active dev VPS instances, SSH key paths, attached volumes, firewall rules, and useful `dev-vps` commands. Private key contents are never read or printed; only absolute file paths are shown.
+
+```bash
+dev-vps ai
+dev-vps ai my-devbox
+dev-vps ai --json
+dev-vps ai my-devbox --json
+```
+
+If the provider API cannot be reached, `dev-vps ai` falls back to cached local state and marks the source as `state` with a warning.
 
 ---
 

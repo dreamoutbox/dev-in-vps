@@ -53,6 +53,7 @@ func newRootCmd() *cobra.Command {
 	rootCmd.AddCommand(newListCmd())
 	rootCmd.AddCommand(newDestroyCmd())
 	rootCmd.AddCommand(newFirewallCmd())
+	rootCmd.AddCommand(newVolumeCmd())
 
 	return rootCmd
 }

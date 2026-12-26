@@ -122,7 +122,7 @@ func reconcileState(st *config.State, remoteServers []provider.ServerInfo) bool 
 	for _, rem := range remoteServers {
 		rec := ServerInfoToRecord(rem)
 		localRec, exists := st.GetServer(rem.ID)
-		if !exists || localRec != rec {
+		if !exists || !localRec.Equal(rec) {
 			if exists && localRec.Name != rec.Name {
 				st.RemoveServer(localRec.Name)
 			}

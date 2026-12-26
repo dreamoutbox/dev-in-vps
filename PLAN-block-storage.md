@@ -74,12 +74,12 @@ Defaults: `--mount auto`, `--fs ext4`.
   - [ ] Tests in `volume_test.go` using the existing `WithBaseURL` httptest approach: create with and without `filesystem_type`, list filtered by tag, attach, detach, resize, delete, region mismatch error, not found.
 - Done when: `go build ./... && go test ./...` pass; every volume method is covered with an httptest server.
 
-### Phase 3: State tracking for volumes [STATUS: TODO]
+### Phase 3: State tracking for volumes [STATUS: DONE]
 - Goal: record which volumes belong to which server.
 - Tasks:
-  - [ ] Add `VolumeIDs` to `ServerRecord` in `pkg/config/state.go`.
-  - [ ] Add state helpers `AddVolumeToServer` and `RemoveVolumeFromServer`.
-  - [ ] Tests for the helpers and for loading an old state file without the field.
+  - [x] Add `VolumeIDs` to `ServerRecord` in `pkg/config/state.go`.
+  - [x] Add state helpers `AddVolumeToServer` and `RemoveVolumeFromServer`.
+  - [x] Tests for the helpers and for loading an old state file without the field.
 - Done when: tests pass; old `state.json` loads unchanged.
 
 ### Phase 4: Remote format and mount over SSH [STATUS: TODO]

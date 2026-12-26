@@ -91,16 +91,16 @@ Defaults: `--mount auto`, `--fs ext4`.
   - [x] Tests: executor receives the correct script and args; fs enum validated; hint text for ext4 and xfs. Script logic tested with `shellcheck` if available (non-blocking).
 - Done when: tests pass; running `mount.sh` twice on a server is a no-op the second time (manual check).
 
-### Phase 5: `dev-vps volume` command group [STATUS: TODO]
+### Phase 5: `dev-vps volume` command group [STATUS: DONE]
 - Goal: manage volumes standalone.
 - Tasks:
-  - [ ] Add `cmd/dev-vps/volume.go` (group) and one file per subcommand: `volume_create.go`, `volume_list.go`, `volume_attach.go`, `volume_mount.go`, `volume_detach.go`, `volume_resize.go`, `volume_delete.go`. Register in `main.go`.
-  - [ ] Interactive fallbacks using `pkg/ui` when args are omitted: name, region, size in GB (`PromptText` with integer validation), mount mode (`auto` / `manual`), filesystem (`ext4` / `xfs`, only for `auto`), volume, and server. Add `SelectVolume`, `SelectMountMode`, `SelectFilesystem`.
-  - [ ] `volume attach` checks the region matches, then runs `Mount` (auto) or prints the manual hint.
-  - [ ] `volume detach` runs `Unmount` first; if SSH fails, warn and ask before detaching anyway (`-y` skips).
-  - [ ] `volume delete` asks for confirmation unless `-y`, and refuses while attached.
-  - [ ] `volume list` shows name, region, size, filesystem (or `unformatted`), and attached server.
-  - [ ] Tests in `cmd/dev-vps/volume_test.go` using the existing `providerFactory` override pattern and a fake mounter.
+  - [x] Add `cmd/dev-vps/volume.go` (group) and one file per subcommand: `volume_create.go`, `volume_list.go`, `volume_attach.go`, `volume_mount.go`, `volume_detach.go`, `volume_resize.go`, `volume_delete.go`. Register in `main.go`.
+  - [x] Interactive fallbacks using `pkg/ui` when args are omitted: name, region, size in GB (`PromptText` with integer validation), mount mode (`auto` / `manual`), filesystem (`ext4` / `xfs`, only for `auto`), volume, and server. Add `SelectVolume`, `SelectMountMode`, `SelectFilesystem`.
+  - [x] `volume attach` checks the region matches, then runs `Mount` (auto) or prints the manual hint.
+  - [x] `volume detach` runs `Unmount` first; if SSH fails, warn and ask before detaching anyway (`-y` skips).
+  - [x] `volume delete` asks for confirmation unless `-y`, and refuses while attached.
+  - [x] `volume list` shows name, region, size, filesystem (or `unformatted`), and attached server.
+  - [x] Tests in `cmd/dev-vps/volume_test.go` using the existing `providerFactory` override pattern and a fake mounter.
 - Done when: all subcommands work against a fake provider and fake mounter in tests; `dev-vps volume --help` lists them.
 
 ### Phase 6: Volumes in `create` and `destroy` [STATUS: TODO]

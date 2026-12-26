@@ -61,13 +61,21 @@ If [name-or-id] is omitted and exactly one active server exists, it connects aut
 //
 //	cmd := newSSHCreateCmd()
 func newSSHCreateCmd() *cobra.Command {
-	return &cobra.Command{
+	var keyName string
+
+	createCmd := &cobra.Command{
 		Use:   "create",
 		Short: "Generate local SSH key pair and register it with the cloud provider",
 		Long: `Generates a new Ed25519 key pair in ~/.dev-vps/.ssh/ if not already present,
 and registers the public key with your configured cloud provider using their API.`,
-		RunE: runSSHCreate,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runSSHCreate(cmd, args, keyName)
+		},
 	}
+
+	createCmd.Flags().StringVar(&keyName, "key-name", "", "custom SSH key name for provider registration (defaults to dev-vps-pub-key-<user>-<machine>-<dd-mm-yyyy-HH-MM-SS>)")
+
+	return createCmd
 }
 
 // runSSHCreate handles generating and synchronizing the SSH key.
@@ -75,14 +83,15 @@ and registers the public key with your configured cloud provider using their API
 // Input args:
 //   - cmd: the cobra command instance handling execution context and output.
 //   - args: command arguments passed to create subcommand (unused).
+//   - keyName: optional custom name for registering the key; defaults to sshutil.DefaultKeyName when blank.
 //
 // Returns:
 //   - error: non-nil if SSH key generation or provider sync fails.
 //
 // Example:
 //
-//	err := runSSHCreate(cmd, []string{})
-func runSSHCreate(cmd *cobra.Command, args []string) error {
+//	err := runSSHCreate(cmd, []string{}, "my-laptop-key")
+func runSSHCreate(cmd *cobra.Command, args []string, keyName string) error {
 	ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
 	defer cancel()
 
@@ -107,12 +116,25 @@ func runSSHCreate(cmd *cobra.Command, args []string) error {
 		cmd.Printf("Using existing SSH key:\n  Private: %s\n  Public:  %s\n", privPath, pubPath)
 	}
 
-	keyID, err := prov.EnsureSSHKey(ctx, "dev-vps-key", pubContent)
+	resolvedKeyName := strings.TrimSpace(keyName)
+	if resolvedKeyName == "" {
+		resolvedKeyName = sshutil.DefaultKeyName(pubContent, time.Now())
+	}
+
+	keyInfo, err := prov.EnsureSSHKey(ctx, resolvedKeyName, pubContent)
 	if err != nil {
 		return fmt.Errorf("failed to synchronize SSH key with cloud provider: %w", err)
 	}
 
-	cmd.Printf("SSH key registered with %s (Key ID: %s)\n", prov.Type(), keyID)
+	if keyInfo.Created {
+		cmd.Printf("SSH key registered with %s as %q (Key ID: %s)\n", prov.Type(), keyInfo.Name, keyInfo.ID)
+		return nil
+	}
+
+	cmd.Printf("SSH key already registered with %s as %q (Key ID: %s)\n", prov.Type(), keyInfo.Name, keyInfo.ID)
+	if keyInfo.Name != resolvedKeyName {
+		cmd.Printf("Note: existing key name %q was kept because the key fingerprint is already registered.\n", keyInfo.Name)
+	}
 	return nil
 }
 

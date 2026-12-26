@@ -52,14 +52,14 @@ Defaults: `--mount auto`, `--fs ext4`.
 
 ## Phases
 
-### Phase 1: Default and custom SSH key name [STATUS: TODO]
+### Phase 1: Default and custom SSH key name [STATUS: DONE]
 - Goal: `dev-vps ssh create` registers the key under a generated or user-chosen name.
 - Tasks:
-  - [ ] Add `DefaultKeyName` in `pkg/sshutil` (file `key_name.go`) plus parsing of `user@machine` from the pub key comment, with fallbacks.
-  - [ ] Add `--key-name` flag to `ssh create` in `cmd/dev-vps/ssh.go`; pass it to `EnsureSSHKey`.
-  - [ ] Replace the hardcoded `"dev-vps-key"` in `cmd/dev-vps/create.go` with the default name and add `--ssh-key-name`.
-  - [ ] Tests in `pkg/sshutil/key_name_test.go`: comment parsing, missing comment fallback, `dd-mm-yyyy-HH-MM-SS` format, spaces/invalid chars sanitized to `-`.
-  - [ ] Update `cmd/dev-vps/commands_test.go` for the flag.
+  - [x] Add `DefaultKeyName` in `pkg/sshutil` (file `key_name.go`) plus parsing of `user@machine` from the pub key comment, with fallbacks.
+  - [x] Add `--key-name` flag to `ssh create` in `cmd/dev-vps/ssh.go`; pass it to `EnsureSSHKey`.
+  - [x] Replace the hardcoded `"dev-vps-key"` in `cmd/dev-vps/create.go` with the default name and add `--ssh-key-name`.
+  - [x] Tests in `pkg/sshutil/key_name_test.go`: comment parsing, missing comment fallback, `dd-mm-yyyy-HH-MM-SS` format, spaces/invalid chars sanitized to `-`.
+  - [x] Update `cmd/dev-vps/commands_test.go` for the flag.
 - Done when: tests pass; `dev-vps ssh create` prints the generated name; `--key-name foo` is sent to the provider.
 
 ### Phase 2: Volume types and provider layer [STATUS: TODO]

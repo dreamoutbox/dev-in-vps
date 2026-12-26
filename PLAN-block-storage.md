@@ -103,22 +103,22 @@ Defaults: `--mount auto`, `--fs ext4`.
   - [x] Tests in `cmd/dev-vps/volume_test.go` using the existing `providerFactory` override pattern and a fake mounter.
 - Done when: all subcommands work against a fake provider and fake mounter in tests; `dev-vps volume --help` lists them.
 
-### Phase 6: Volumes in `create` and `destroy` [STATUS: TODO]
+### Phase 6: Volumes in `create` and `destroy` [STATUS: DONE]
 - Goal: create or attach a volume while creating a server, and keep volumes safe on destroy.
 - Tasks:
-  - [ ] Add `create` flags: `--volume <name-or-id>`, `--new-volume-size <GB>`, `--new-volume-name`, `--no-volume`, `--volume-mount auto|manual`, `--volume-fs ext4|xfs`.
-  - [ ] Interactive step in `create` after region is chosen:
+  - [x] Add `create` flags: `--volume <name-or-id>`, `--new-volume-size <GB>`, `--new-volume-name`, `--no-volume`, `--volume-mount auto|manual`, `--volume-fs ext4|xfs`.
+  - [x] Interactive step in `create` after region is chosen:
     1. Choose "No volume", "Create new volume", or "Attach existing" (existing list filtered to the chosen region and to unattached volumes).
     2. For a new volume, ask for size in GB and name (default `<server>-data`).
     3. Ask for mount mode, then filesystem if `auto`. For an existing volume that already has a filesystem, skip the filesystem question and show the existing one.
     Skipped when any volume flag is given or the terminal is non-interactive (default: no volume).
-  - [ ] Validate flag conflicts (`--volume` with `--new-volume-size`, `--no-volume` with any volume flag, `--volume-fs` with `--volume-mount manual`) and region match before creating the droplet.
-  - [ ] Create a new volume first, pass the IDs through `CreateServerRequest.Volumes`, and save `VolumeIDs` in state.
-  - [ ] After the droplet is active: `auto` runs `Mount` over SSH and prints the mount path; `manual` prints the hint. A mount failure is a warning, not a create failure, and prints the `dev-vps volume mount` command to retry.
-  - [ ] If droplet creation fails after a new volume was created, report it and tell the user how to delete it. Do not delete it silently.
-  - [ ] `destroy`: delete nothing by default. DO detaches volumes automatically when the droplet is deleted, so the data survives. Print the surviving volume names after destroy.
-  - [ ] `destroy --delete-volumes`: after the droplet is gone, delete its volumes; the confirmation prompt text lists them. Non-interactive mode still requires `-y`.
-  - [ ] Tests: each flag path, conflict errors, mount called for `auto` and not for `manual`, mount failure is non-fatal, destroy default keeps volumes, destroy with flag deletes them.
+  - [x] Validate flag conflicts (`--volume` with `--new-volume-size`, `--no-volume` with any volume flag, `--volume-fs` with `--volume-mount manual`) and region match before creating the droplet.
+  - [x] Create a new volume first, pass the IDs through `CreateServerRequest.Volumes`, and save `VolumeIDs` in state.
+  - [x] After the droplet is active: `auto` runs `Mount` over SSH and prints the mount path; `manual` prints the hint. A mount failure is a warning, not a create failure, and prints the `dev-vps volume mount` command to retry.
+  - [x] If droplet creation fails after a new volume was created, report it and tell the user how to delete it. Do not delete it silently.
+  - [x] `destroy`: delete nothing by default. DO detaches volumes automatically when the droplet is deleted, so the data survives. Print the surviving volume names after destroy.
+  - [x] `destroy --delete-volumes`: after the droplet is gone, delete its volumes; the confirmation prompt text lists them. Non-interactive mode still requires `-y`.
+  - [x] Tests: each flag path, conflict errors, mount called for `auto` and not for `manual`, mount failure is non-fatal, destroy default keeps volumes, destroy with flag deletes them.
 - Done when: tests pass; destroy without the flag never calls `DeleteVolume`.
 
 ### Phase 7: `dev-vps ai` context command [STATUS: TODO]

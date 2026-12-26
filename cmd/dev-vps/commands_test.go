@@ -656,11 +656,6 @@ func TestCreateServerCommand(t *testing.T) {
 func TestCreateServerCustomSSHKeyName(t *testing.T) {
 	t.Cleanup(func() {
 		customBaseDir = ""
-		createName = ""
-		createRegion = ""
-		createSize = ""
-		createInitScript = ""
-		createSSHKeyName = ""
 	})
 
 	tempDir := filepath.Join(t.TempDir(), "test-home")
@@ -1027,11 +1022,6 @@ func TestDestroyCommand(t *testing.T) {
 func TestCreateServerFirewallLifecycle(t *testing.T) {
 	t.Cleanup(func() {
 		customBaseDir = ""
-		createName = ""
-		createRegion = ""
-		createSize = ""
-		createInitScript = ""
-		createSSHKeyName = ""
 	})
 
 	t.Run("create uses configured firewall rules and sources", func(t *testing.T) {
@@ -1231,7 +1221,6 @@ func TestCreateServerFirewallLifecycle(t *testing.T) {
 func TestDestroyServerFirewallLifecycle(t *testing.T) {
 	t.Cleanup(func() {
 		customBaseDir = ""
-		destroyForce = false
 	})
 
 	seedServer := func(t *testing.T, tempDir, id, name string, mock *mockProvider, withFirewall bool) {
@@ -1282,7 +1271,7 @@ func TestDestroyServerFirewallLifecycle(t *testing.T) {
 		if _, exists := mock.firewalls["srv-fw-1"]; exists {
 			t.Errorf("expected firewall to be deleted")
 		}
-		wantOrder := []string{"DeleteFirewall:srv-fw-1", "DeleteServer:srv-fw-1"}
+		wantOrder := []string{"ListVolumes", "DeleteFirewall:srv-fw-1", "DeleteServer:srv-fw-1"}
 		if !reflect.DeepEqual(mock.callLog, wantOrder) {
 			t.Errorf("call order = %v, want %v", mock.callLog, wantOrder)
 		}

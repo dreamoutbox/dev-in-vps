@@ -21,6 +21,7 @@ var (
 	createRegion     string
 	createSize       string
 	createInitScript string
+	createSSHKeyName string
 )
 
 // newCreateCmd constructs the 'dev-vps create' command.
@@ -38,6 +39,7 @@ Automatically manages SSH keys and executes ~/.dev-vps/auto-setup/init.sh on ini
 	createCmd.Flags().StringVar(&createRegion, "region", "", "datacenter region slug (prompts if omitted)")
 	createCmd.Flags().StringVar(&createSize, "size", "", "compute size slug (prompts if omitted)")
 	createCmd.Flags().StringVar(&createInitScript, "init-script", "", "custom path to auto-setup bootstrap script")
+	createCmd.Flags().StringVar(&createSSHKeyName, "ssh-key-name", "", "custom SSH key name for provider registration (defaults to dev-vps-pub-key-<user>-<machine>-<dd-mm-yyyy-HH-MM-SS>)")
 
 	return createCmd
 }
@@ -72,7 +74,12 @@ func runCreateServer(cmd *cobra.Command, args []string) error {
 		cmd.Printf("Auto-generated new SSH key pair at ~/.dev-vps/.ssh/\n")
 	}
 
-	keyID, err := prov.EnsureSSHKey(ctx, "dev-vps-key", pubContent)
+	keyName := strings.TrimSpace(createSSHKeyName)
+	if keyName == "" {
+		keyName = sshutil.DefaultKeyName(pubContent, time.Now())
+	}
+
+	keyInfo, err := prov.EnsureSSHKey(ctx, keyName, pubContent)
 	if err != nil {
 		return fmt.Errorf("failed to register SSH key with cloud provider: %w", err)
 	}
@@ -133,7 +140,7 @@ func runCreateServer(cmd *cobra.Command, args []string) error {
 		Name:     serverName,
 		Region:   selectedRegion,
 		Size:     selectedSize,
-		SSHKeyID: keyID,
+		SSHKeyID: keyInfo.ID,
 		UserData: userData,
 	}
 

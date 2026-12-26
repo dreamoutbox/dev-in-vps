@@ -3,7 +3,9 @@ package digitalocean_test
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/md5"
 	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -82,16 +84,39 @@ func TestDigitalOceanProvider(t *testing.T) {
 	})
 
 	// 3. Mock SSH Keys
-	keysCreated := 0
+	keysByFingerprint := make(map[string]*godo.Key)
+	nextKeyID := 999
 	mux.HandleFunc("/v2/account/keys", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
-			keysCreated++
+			var req godo.KeyCreateRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			parsed, _, _, _, err := ssh.ParseAuthorizedKey([]byte(req.PublicKey))
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			hash := md5.Sum(parsed.Marshal())
+			hexStr := hex.EncodeToString(hash[:])
+			var fpBuilder strings.Builder
+			for i := 0; i < len(hexStr); i += 2 {
+				if i > 0 {
+					fpBuilder.WriteByte(':')
+				}
+				fpBuilder.WriteString(hexStr[i : i+2])
+			}
+			fp := fpBuilder.String()
+			newKey := &godo.Key{
+				ID:          nextKeyID,
+				Name:        req.Name,
+				Fingerprint: fp,
+			}
+			nextKeyID++
+			keysByFingerprint[fp] = newKey
 			resp := map[string]*godo.Key{
-				"ssh_key": {
-					ID:          999,
-					Name:        "dev-vps-key",
-					Fingerprint: "mock-fingerprint",
-				},
+				"ssh_key": newKey,
 			}
 			w.WriteHeader(http.StatusCreated)
 			_ = json.NewEncoder(w).Encode(resp)
@@ -102,14 +127,10 @@ func TestDigitalOceanProvider(t *testing.T) {
 
 	// Mock GetByFingerprint
 	mux.HandleFunc("/v2/account/keys/", func(w http.ResponseWriter, r *http.Request) {
-		// Fingerprint check: return 404 for first lookup, or key if matching existing
-		if strings.HasSuffix(r.URL.Path, "existing-fp") {
+		fp := strings.TrimPrefix(r.URL.Path, "/v2/account/keys/")
+		if existing, ok := keysByFingerprint[fp]; ok {
 			resp := map[string]*godo.Key{
-				"ssh_key": {
-					ID:          888,
-					Name:        "existing-key",
-					Fingerprint: "existing-fp",
-				},
+				"ssh_key": existing,
 			}
 			_ = json.NewEncoder(w).Encode(resp)
 			return
@@ -250,14 +271,22 @@ func TestDigitalOceanProvider(t *testing.T) {
 		}
 	})
 
-	t.Run("EnsureSSHKey creates key if not present", func(t *testing.T) {
+	t.Run("EnsureSSHKey creates key if not present and reuses existing key", func(t *testing.T) {
 		pubKey := generateTestSSHKey(t)
-		keyID, err := client.EnsureSSHKey(ctx, "test-key", pubKey)
+		keyInfo, err := client.EnsureSSHKey(ctx, "test-key", pubKey)
 		if err != nil {
 			t.Fatalf("EnsureSSHKey failed: %v", err)
 		}
-		if keyID != "999" {
-			t.Errorf("expected key ID 999, got %s", keyID)
+		if keyInfo.ID != "999" || keyInfo.Name != "test-key" || !keyInfo.Created {
+			t.Errorf("unexpected created SSHKeyInfo: %+v", keyInfo)
+		}
+
+		reusedInfo, err := client.EnsureSSHKey(ctx, "different-name", pubKey)
+		if err != nil {
+			t.Fatalf("EnsureSSHKey reuse failed: %v", err)
+		}
+		if reusedInfo.ID != "999" || reusedInfo.Name != "test-key" || reusedInfo.Created {
+			t.Errorf("unexpected reused SSHKeyInfo: %+v", reusedInfo)
 		}
 	})
 

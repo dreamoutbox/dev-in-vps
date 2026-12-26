@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -62,11 +63,25 @@ func (m *mockProvider) ListSizes(ctx context.Context, regionSlug string) ([]prov
 	return m.sizes, nil
 }
 
-func (m *mockProvider) EnsureSSHKey(ctx context.Context, name string, publicKey string) (string, error) {
+func (m *mockProvider) EnsureSSHKey(ctx context.Context, name string, publicKey string) (*provider.SSHKeyInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.keysEnsured[name] = publicKey
-	return "mock-key-123", nil
+	trimmed := strings.TrimSpace(publicKey)
+	for existingName, existingKey := range m.keysEnsured {
+		if existingKey == trimmed {
+			return &provider.SSHKeyInfo{
+				ID:      "mock-key-123",
+				Name:    existingName,
+				Created: false,
+			}, nil
+		}
+	}
+	m.keysEnsured[name] = trimmed
+	return &provider.SSHKeyInfo{
+		ID:      "mock-key-123",
+		Name:    name,
+		Created: true,
+	}, nil
 }
 
 func (m *mockProvider) CreateServer(ctx context.Context, req provider.CreateServerRequest) (*provider.ServerInfo, error) {
@@ -193,28 +208,87 @@ func cloneMockRules(rules []firewall.Rule) []firewall.Rule {
 }
 
 func TestSSHCreateCommand(t *testing.T) {
-	tempDir := filepath.Join(t.TempDir(), "test-home")
-	mock := newMockProvider()
+	defaultNamePattern := regexp.MustCompile(`^dev-vps-pub-key-[A-Za-z0-9._-]+-[A-Za-z0-9._-]+-\d{2}-\d{2}-\d{4}-\d{2}-\d{2}-\d{2}$`)
 
-	oldFactory := providerFactory
-	providerFactory = func(cfg *config.Config) (provider.Provider, error) {
-		return mock, nil
-	}
-	defer func() { providerFactory = oldFactory }()
+	t.Run("default generated key name", func(t *testing.T) {
+		tempDir := filepath.Join(t.TempDir(), "test-home")
+		mock := newMockProvider()
 
-	cmd := newRootCmd()
-	buf := new(bytes.Buffer)
-	cmd.SetOut(buf)
-	cmd.SetErr(buf)
-	cmd.SetArgs([]string{"--home-dir", tempDir, "ssh", "create"})
+		oldFactory := providerFactory
+		providerFactory = func(cfg *config.Config) (provider.Provider, error) {
+			return mock, nil
+		}
+		defer func() { providerFactory = oldFactory }()
 
-	if err := cmd.Execute(); err != nil {
-		t.Fatalf("ssh create failed: %v", err)
-	}
+		cmd := newRootCmd()
+		buf := new(bytes.Buffer)
+		cmd.SetOut(buf)
+		cmd.SetErr(buf)
+		cmd.SetArgs([]string{"--home-dir", tempDir, "ssh", "create"})
 
-	if len(mock.keysEnsured) == 0 {
-		t.Errorf("expected SSH key to be ensured on provider")
-	}
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("ssh create failed: %v", err)
+		}
+
+		if len(mock.keysEnsured) != 1 {
+			t.Fatalf("expected 1 SSH key ensured, got %d", len(mock.keysEnsured))
+		}
+		var ensuredName string
+		for name := range mock.keysEnsured {
+			ensuredName = name
+		}
+		if !defaultNamePattern.MatchString(ensuredName) {
+			t.Errorf("expected default key name matching %s, got %q", defaultNamePattern.String(), ensuredName)
+		}
+		if !strings.Contains(buf.String(), ensuredName) {
+			t.Errorf("expected output to contain registered name %q, got:\n%s", ensuredName, buf.String())
+		}
+	})
+
+	t.Run("custom key name and reuse note", func(t *testing.T) {
+		tempDir := filepath.Join(t.TempDir(), "test-home")
+		mock := newMockProvider()
+
+		oldFactory := providerFactory
+		providerFactory = func(cfg *config.Config) (provider.Provider, error) {
+			return mock, nil
+		}
+		defer func() { providerFactory = oldFactory }()
+
+		cmd := newRootCmd()
+		buf := new(bytes.Buffer)
+		cmd.SetOut(buf)
+		cmd.SetErr(buf)
+		cmd.SetArgs([]string{"--home-dir", tempDir, "ssh", "create", "--key-name", "custom-name"})
+
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("ssh create --key-name failed: %v", err)
+		}
+
+		if _, ok := mock.keysEnsured["custom-name"]; !ok {
+			t.Fatalf("expected key registered as custom-name, got %v", mock.keysEnsured)
+		}
+		if !strings.Contains(buf.String(), `registered with digitalocean as "custom-name"`) {
+			t.Errorf("expected registered name confirmation, got:\n%s", buf.String())
+		}
+
+		buf.Reset()
+		cmd = newRootCmd()
+		cmd.SetOut(buf)
+		cmd.SetErr(buf)
+		cmd.SetArgs([]string{"--home-dir", tempDir, "ssh", "create", "--key-name", "another-name"})
+
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("second ssh create failed: %v", err)
+		}
+
+		if !strings.Contains(buf.String(), `already registered with digitalocean as "custom-name"`) {
+			t.Errorf("expected existing key name message, got:\n%s", buf.String())
+		}
+		if !strings.Contains(buf.String(), "existing key name") {
+			t.Errorf("expected note about kept key name, got:\n%s", buf.String())
+		}
+	})
 }
 
 func TestSSHCopyCommand(t *testing.T) {
@@ -424,6 +498,50 @@ func TestCreateServerCommand(t *testing.T) {
 	}
 	if !strings.Contains(mock.createdReqs[0].UserData, "/dev-vps/startup.log") {
 		t.Errorf("expected user data to contain /dev-vps/startup.log, got: %s", mock.createdReqs[0].UserData)
+	}
+}
+
+func TestCreateServerCustomSSHKeyName(t *testing.T) {
+	t.Cleanup(func() {
+		customBaseDir = ""
+		createName = ""
+		createRegion = ""
+		createSize = ""
+		createInitScript = ""
+		createSSHKeyName = ""
+	})
+
+	tempDir := filepath.Join(t.TempDir(), "test-home")
+	mock := newMockProvider()
+
+	oldFactory := providerFactory
+	providerFactory = func(cfg *config.Config) (provider.Provider, error) {
+		return mock, nil
+	}
+	defer func() { providerFactory = oldFactory }()
+
+	cmd := newRootCmd()
+	buf := new(bytes.Buffer)
+	cmd.SetOut(buf)
+	cmd.SetErr(buf)
+	cmd.SetArgs([]string{
+		"--home-dir", tempDir,
+		"create",
+		"--name", "key-box",
+		"--region", "nyc1",
+		"--size", "s-2vcpu-4gb",
+		"--ssh-key-name", "custom-create-key",
+	})
+
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("dev-vps create --ssh-key-name failed: %v", err)
+	}
+
+	if _, ok := mock.keysEnsured["custom-create-key"]; !ok {
+		t.Fatalf("expected SSH key registered as custom-create-key, got %v", mock.keysEnsured)
+	}
+	if len(mock.createdReqs) != 1 || mock.createdReqs[0].SSHKeyID != "mock-key-123" {
+		t.Errorf("expected SSHKeyID mock-key-123 in CreateServerRequest, got %+v", mock.createdReqs)
 	}
 }
 
@@ -761,6 +879,7 @@ func TestCreateServerFirewallLifecycle(t *testing.T) {
 		createRegion = ""
 		createSize = ""
 		createInitScript = ""
+		createSSHKeyName = ""
 	})
 
 	t.Run("create uses configured firewall rules and sources", func(t *testing.T) {

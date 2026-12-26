@@ -83,8 +83,9 @@ type Provider interface {
 	// ListSizes fetches available compute sizes, optionally filtered by region availability.
 	ListSizes(ctx context.Context, regionSlug string) ([]Size, error)
 
-	// EnsureSSHKey checks if an SSH key exists on the provider, uploading it if missing.
-	EnsureSSHKey(ctx context.Context, name string, publicKey string) (string, error)
+	// EnsureSSHKey checks if an SSH key exists on the provider by fingerprint,
+	// uploading it under name if missing and returning its registered metadata.
+	EnsureSSHKey(ctx context.Context, name string, publicKey string) (*SSHKeyInfo, error)
 
 	// CreateServer provisions a new server instance.
 	CreateServer(ctx context.Context, req CreateServerRequest) (*ServerInfo, error)

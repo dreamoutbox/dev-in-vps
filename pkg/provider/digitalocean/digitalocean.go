@@ -178,34 +178,39 @@ func computeMD5Fingerprint(pubKeyStr string) (string, error) {
 	return formatted.String(), nil
 }
 
-// EnsureSSHKey verifies if the specified SSH key already exists on DigitalOcean, uploading it if missing.
+// EnsureSSHKey verifies if the specified SSH key already exists on DigitalOcean by fingerprint,
+// uploading it under name if missing.
 //
 // Input args:
 //   - ctx: execution context.
-//   - name: label identifier to name the key on DigitalOcean.
+//   - name: label identifier to name the key on DigitalOcean if newly uploaded.
 //   - publicKey: raw authorized_keys formatted public key string.
 //
 // Returns:
-//   - string: stringified key ID or fingerprint.
+//   - *provider.SSHKeyInfo: registered key ID, actual provider name, and whether it was newly created.
 //   - error: non-nil if verification or creation fails.
 //
 // Example:
 //
-//	keyID, err := client.EnsureSSHKey(ctx, "dev-vps-key", pubKeyData)
-func (c *Client) EnsureSSHKey(ctx context.Context, name string, publicKey string) (string, error) {
+//	keyInfo, err := client.EnsureSSHKey(ctx, "dev-vps-pub-key-z-mypc-26-12-2026-15-10-42", pubKeyData)
+func (c *Client) EnsureSSHKey(ctx context.Context, name string, publicKey string) (*provider.SSHKeyInfo, error) {
 	trimmedKey := strings.TrimSpace(publicKey)
 	fingerprint, err := computeMD5Fingerprint(trimmedKey)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
 	// Check if key exists by fingerprint
 	existingKey, resp, err := c.client.Keys.GetByFingerprint(ctx, fingerprint)
 	if err == nil && existingKey != nil {
-		return strconv.Itoa(existingKey.ID), nil
+		return &provider.SSHKeyInfo{
+			ID:      strconv.Itoa(existingKey.ID),
+			Name:    existingKey.Name,
+			Created: false,
+		}, nil
 	}
 	if resp != nil && resp.StatusCode != http.StatusNotFound && err != nil {
-		return "", fmt.Errorf("failed to lookup ssh key by fingerprint: %w", err)
+		return nil, fmt.Errorf("failed to lookup ssh key by fingerprint: %w", err)
 	}
 
 	// Key not found on DO, create it
@@ -215,10 +220,14 @@ func (c *Client) EnsureSSHKey(ctx context.Context, name string, publicKey string
 	}
 	newKey, _, err := c.client.Keys.Create(ctx, keyReq)
 	if err != nil {
-		return "", fmt.Errorf("failed to upload ssh key to DigitalOcean: %w", err)
+		return nil, fmt.Errorf("failed to upload ssh key to DigitalOcean: %w", err)
 	}
 
-	return strconv.Itoa(newKey.ID), nil
+	return &provider.SSHKeyInfo{
+		ID:      strconv.Itoa(newKey.ID),
+		Name:    newKey.Name,
+		Created: true,
+	}, nil
 }
 
 // dropletToServerInfo transforms a DigitalOcean droplet into a common ServerInfo struct.
